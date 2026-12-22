@@ -24,7 +24,10 @@ const PRESET_CONFIG = {
 const TARGET_SCALE_LADDER = [
   2.6, 2.2, 1.9, 1.65, 1.4, 1.2, 1.0, 0.85, 0.72, 0.6, 0.48, 0.36,
 ];
+// Print-grade upscale ladder used when the target budget still has headroom above 187 DPI
+const HIGH_RES_SCALE_LADDER = [3.1, 3.7, 4.3, 4.8];
 const MAX_CACHED_PIXELS = 56_000_000; // Safe browser canvas RAM budget
+const MAX_RENDER_DIMENSION = 4800; // Allows up to ~346 DPI on A4/Letter without clamping
 
 // Perceptual quality tiers: prioritize sharp JPEG quality at slightly lower DPI
 // over muddy low-Q artifacts at huge DPI.
@@ -251,7 +254,7 @@ export async function compressPdf(
           pdfDoc,
           p,
           cfg.scale,
-          { grayscale, maxDimension: 3600 }
+          { grayscale, maxDimension: MAX_RENDER_DIMENSION }
         );
         const blob = await canvasToBlob(canvas, "image/jpeg", cfg.quality);
         releaseCanvas(canvas);
@@ -397,7 +400,7 @@ export async function compressPdf(
           checkAborted(signal);
           const rendered = await renderPageToCanvas(pdfDoc, p, scale, {
             grayscale,
-            maxDimension: 3600,
+            maxDimension: MAX_RENDER_DIMENSION,
           });
           totalPixels += rendered.canvas.width * rendered.canvas.height;
           cachedPages.push(rendered);
@@ -461,6 +464,105 @@ export async function compressPdf(
             quality: refined.quality,
           };
           break;
+        } finally {
+          freeCachedCanvases(cachedPages);
+        }
+      }
+    }
+
+    // If the top standard scale (187 DPI · Q94) still left plenty of target headroom
+    // (e.g. 109 KB vs 250 KB target), step UP to print-grade DPI so we deliver maximum sharpness.
+    if (
+      bestCandidate &&
+      bestCandidate.scale >= 2.5 &&
+      bestCandidate.bytes.byteLength < targetBytes * 0.82 &&
+      bestCandidate.bytes.byteLength < originalBytes
+    ) {
+      for (let uIdx = 0; uIdx < HIGH_RES_SCALE_LADDER.length; uIdx++) {
+        checkAborted(signal);
+        const scale = HIGH_RES_SCALE_LADDER[uIdx];
+        const baseProgress = 82 + (uIdx / HIGH_RES_SCALE_LADDER.length) * 14;
+
+        onProgress?.({
+          percent: Math.round(baseProgress),
+          label: `Boosting sharpness to ${Math.round(scale * 72)} DPI…`,
+          detail: `${Math.round(bestCandidate.bytes.byteLength / 1024)} KB / ${Math.round(targetBytes / 1024)} KB target`,
+        });
+
+        const cachedPages: CachedPageCanvas[] = [];
+        let totalPixels = 0;
+        let exceededMemoryBudget = false;
+
+        for (let p = 1; p <= pageCount; p++) {
+          checkAborted(signal);
+          const rendered = await renderPageToCanvas(pdfDoc, p, scale, {
+            grayscale,
+            maxDimension: MAX_RENDER_DIMENSION,
+          });
+          totalPixels += rendered.canvas.width * rendered.canvas.height;
+          cachedPages.push(rendered);
+          if (totalPixels > MAX_CACHED_PIXELS) {
+            exceededMemoryBudget = true;
+            break;
+          }
+        }
+
+        if (exceededMemoryBudget) {
+          freeCachedCanvases(cachedPages);
+          break;
+        }
+
+        try {
+          const minQuality = 0.78;
+          const maxQuality = 0.98;
+          const minBytes = await buildPdfFromCanvases(
+            cachedPages,
+            minQuality,
+            stripMetadata,
+            signal
+          );
+          attempts.push({
+            dpiScale: scale,
+            quality: minQuality,
+            bytes: minBytes.byteLength,
+          });
+
+          if (minBytes.byteLength > targetBytes) {
+            // Too big at this higher DPI; previous candidate is already optimal
+            break;
+          }
+
+          const refined = await binarySearchQuality(
+            cachedPages,
+            minQuality,
+            maxQuality,
+            minBytes,
+            targetBytes,
+            stripMetadata,
+            scale,
+            attempts,
+            baseProgress,
+            onProgress,
+            signal
+          );
+
+          // Keep the higher-DPI result as long as it fits under target and stays smaller than original
+          if (
+            refined.bytes.byteLength <= targetBytes &&
+            refined.bytes.byteLength < originalBytes &&
+            refined.bytes.byteLength > bestCandidate.bytes.byteLength
+          ) {
+            bestCandidate = {
+              bytes: refined.bytes,
+              scale,
+              quality: refined.quality,
+            };
+          }
+
+          // Stop once we're comfortably close to target (88%–100%)
+          if (bestCandidate.bytes.byteLength >= targetBytes * 0.88) {
+            break;
+          }
         } finally {
           freeCachedCanvases(cachedPages);
         }
