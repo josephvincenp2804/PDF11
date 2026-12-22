@@ -8,11 +8,14 @@
 
 Compress PDFs to an exact KB/MB target, merge, split, convert, organize, watermark, and protect PDFs — without uploading a single byte to any server.
 
+[**Live Demo → pdf11-gilt.vercel.app**](https://pdf11-gilt.vercel.app)
+
 ![Next.js](https://img.shields.io/badge/Next.js-16-000000?style=flat-square&logo=nextdotjs)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript&logoColor=white)
 ![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white)
 ![PWA Ready](https://img.shields.io/badge/PWA-Ready-e11d48?style=flat-square)
 ![Zero Storage](https://img.shields.io/badge/Privacy-Zero_Storage-10b981?style=flat-square)
+[![Live](https://img.shields.io/badge/Vercel-Live-000000?style=flat-square&logo=vercel)](https://pdf11-gilt.vercel.app)
 
 </div>
 
