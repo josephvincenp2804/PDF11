@@ -82,8 +82,8 @@ export function CompressTool() {
       setBytes(arr);
       setStage("configure");
 
-      // Smart default target: ~45% of original size rounded cleanly
-      const suggestedKB = Math.max(50, Math.round((f.size * 0.45) / 1024 / 10) * 10);
+      // Smart default target: ~60% of original size keeps sharp readability
+      const suggestedKB = Math.max(50, Math.round((f.size * 0.6) / 1024 / 10) * 10);
       if (suggestedKB >= 1024) {
         setTargetValue((suggestedKB / 1024).toFixed(1).replace(/\.0$/, ""));
         setTargetUnit("MB");

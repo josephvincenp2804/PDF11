@@ -13,15 +13,26 @@ import type {
   CompressionResult,
 } from "./types";
 
+// Higher DPI & JPEG quality presets so text stays sharp and artifact-free
 const PRESET_CONFIG = {
-  extreme: { scale: 0.9, quality: 0.42 },
-  recommended: { scale: 1.35, quality: 0.65 },
-  low: { scale: 1.8, quality: 0.84 },
+  extreme: { scale: 1.25, quality: 0.58 },     // ~90 DPI, strong compression without unreadable blur
+  recommended: { scale: 1.85, quality: 0.78 }, // ~133 DPI, crisp text & balanced size
+  low: { scale: 2.5, quality: 0.90 },          // ~180 DPI, near-original visual clarity
 } as const;
 
-// DPI scale ladder (relative to 72pt PDF units; e.g., 1.5 ≈ 108 DPI, 2.0 ≈ 144 DPI)
-const TARGET_SCALE_LADDER = [2.0, 1.5, 1.25, 1.0, 0.82, 0.68, 0.54, 0.42, 0.32];
-const MAX_CACHED_PIXELS = 42_000_000; // Safe browser canvas RAM budget
+// Smooth DPI scale ladder (relative to 72pt PDF units; e.g., 2.0 ≈ 144 DPI, 2.6 ≈ 187 DPI)
+const TARGET_SCALE_LADDER = [
+  2.6, 2.2, 1.9, 1.65, 1.4, 1.2, 1.0, 0.85, 0.72, 0.6, 0.48, 0.36,
+];
+const MAX_CACHED_PIXELS = 56_000_000; // Safe browser canvas RAM budget
+
+// Perceptual quality tiers: prioritize sharp JPEG quality at slightly lower DPI
+// over muddy low-Q artifacts at huge DPI.
+const QUALITY_TIERS = [
+  { minQuality: 0.62, maxQuality: 0.94 }, // Tier 1: crisp text, minimal artifacts
+  { minQuality: 0.38, maxQuality: 0.64 }, // Tier 2: moderate compression fallback
+  { minQuality: 0.16, maxQuality: 0.40 }, // Tier 3: extreme target last resort
+] as const;
 
 interface CachedPageCanvas {
   canvas: HTMLCanvasElement;
@@ -88,9 +99,78 @@ function freeCachedCanvases(pages: CachedPageCanvas[]): void {
   pages.length = 0;
 }
 
+async function binarySearchQuality(
+  cachedPages: CachedPageCanvas[],
+  minQuality: number,
+  maxQuality: number,
+  minBytes: Uint8Array,
+  targetBytes: number,
+  stripMetadata: boolean,
+  scale: number,
+  attempts: CompressionAttempt[],
+  baseProgress: number,
+  onProgress?: CompressionOptions["onProgress"],
+  signal?: AbortSignal
+): Promise<{ bytes: Uint8Array; quality: number }> {
+  let lo = minQuality;
+  let hi = maxQuality;
+  let bestAtScale = { bytes: minBytes, quality: minQuality };
+
+  // Check top of tier first — if maxQuality already fits, take maximum crispness immediately
+  const maxBytes = await buildPdfFromCanvases(
+    cachedPages,
+    maxQuality,
+    stripMetadata,
+    signal
+  );
+  attempts.push({
+    dpiScale: scale,
+    quality: maxQuality,
+    bytes: maxBytes.byteLength,
+  });
+  if (maxBytes.byteLength <= targetBytes) {
+    return { bytes: maxBytes, quality: maxQuality };
+  }
+
+  for (let iter = 0; iter < 6; iter++) {
+    checkAborted(signal);
+    const mid = Number(((lo + hi) / 2).toFixed(3));
+    const candidateBytes = await buildPdfFromCanvases(
+      cachedPages,
+      mid,
+      stripMetadata,
+      signal
+    );
+    attempts.push({
+      dpiScale: scale,
+      quality: mid,
+      bytes: candidateBytes.byteLength,
+    });
+
+    onProgress?.({
+      percent: Math.round(baseProgress + ((iter + 1) / 6) * 12),
+      label: `Tuning quality (${Math.round(mid * 100)}%) at ${Math.round(scale * 72)} DPI…`,
+      detail: `${Math.round(candidateBytes.byteLength / 1024)} KB / ${Math.round(targetBytes / 1024)} KB target`,
+    });
+
+    if (candidateBytes.byteLength <= targetBytes) {
+      bestAtScale = { bytes: candidateBytes, quality: mid };
+      lo = mid;
+      // Use nearly the full target budget so we don't leave visual sharpness on the table
+      if (candidateBytes.byteLength >= targetBytes * 0.94) {
+        break;
+      }
+    } else {
+      hi = mid;
+    }
+  }
+
+  return bestAtScale;
+}
+
 /**
- * Compresses a PDF completely client-side using either presets or an iterative
- * target-byte algorithm (scale ladder + binary search over JPEG quality).
+ * Compresses a PDF completely client-side using either presets or a
+ * quality-preserving iterative target-byte algorithm.
  */
 export async function compressPdf(
   inputBytes: Uint8Array,
@@ -109,34 +189,40 @@ export async function compressPdf(
   const attempts: CompressionAttempt[] = [];
   checkAborted(signal);
 
-  // Fast structural pass for target mode (preserves vectors if already small enough)
-  if (preset === "target" && targetBytes && targetBytes > 0) {
+  // Fast lossless structural pass (preserves 100% vector text sharpness)
+  let structuralResult: { bytes: Uint8Array; pageCount: number } | null = null;
+  if (!grayscale) {
     onProgress?.({
       percent: 5,
-      label: "Analyzing PDF structure…",
-      detail: "Checking if lossless optimization hits your target",
+      label: "Checking lossless optimization…",
     });
-
     try {
-      const structural = await stripAndResavePdf(inputBytes, stripMetadata);
-      if (structural.bytes.byteLength <= targetBytes && !grayscale) {
+      structuralResult = await stripAndResavePdf(inputBytes, stripMetadata);
+      if (
+        preset === "target" &&
+        targetBytes &&
+        targetBytes > 0 &&
+        structuralResult.bytes.byteLength <= targetBytes
+      ) {
         onProgress?.({ percent: 100, label: "Target reached losslessly!" });
         return {
-          bytes: structural.bytes,
+          bytes: structuralResult.bytes,
           originalBytes,
-          compressedBytes: structural.bytes.byteLength,
-          savedPercent: percentSaved(originalBytes, structural.bytes.byteLength),
-          pageCount: structural.pageCount,
+          compressedBytes: structuralResult.bytes.byteLength,
+          savedPercent: percentSaved(originalBytes, structuralResult.bytes.byteLength),
+          pageCount: structuralResult.pageCount,
           targetBytes,
           targetMet: true,
           usedScale: 1,
           usedQuality: 1,
           method: "structural",
-          attempts: [{ dpiScale: 1, quality: 1, bytes: structural.bytes.byteLength }],
+          attempts: [
+            { dpiScale: 1, quality: 1, bytes: structuralResult.bytes.byteLength },
+          ],
         };
       }
     } catch {
-      // Proceed to raster compression if structural save fails
+      structuralResult = null;
     }
   }
 
@@ -149,8 +235,8 @@ export async function compressPdf(
       const cfg = PRESET_CONFIG[preset === "target" ? "recommended" : preset];
       onProgress?.({
         percent: 10,
-        label: "Rendering pages for compression…",
-        detail: `${pageCount} page${pageCount === 1 ? "" : "s"}`,
+        label: "Rendering pages at high clarity…",
+        detail: `${pageCount} page${pageCount === 1 ? "" : "s"} · ${Math.round(cfg.scale * 72)} DPI`,
       });
 
       const outDoc = await PDFDocument.create();
@@ -165,7 +251,7 @@ export async function compressPdf(
           pdfDoc,
           p,
           cfg.scale,
-          { grayscale, maxDimension: 3000 }
+          { grayscale, maxDimension: 3600 }
         );
         const blob = await canvasToBlob(canvas, "image/jpeg", cfg.quality);
         releaseCanvas(canvas);
@@ -196,6 +282,30 @@ export async function compressPdf(
         quality: cfg.quality,
         bytes: compressed.byteLength,
       });
+
+      // Prefer lossless structural save if it is smaller than (or nearly matches) raster output
+      if (
+        !grayscale &&
+        structuralResult &&
+        structuralResult.bytes.byteLength < originalBytes &&
+        (structuralResult.bytes.byteLength <= compressed.byteLength ||
+          (preset === "low" &&
+            structuralResult.bytes.byteLength <= originalBytes * 0.92))
+      ) {
+        onProgress?.({ percent: 100, label: "Optimized losslessly" });
+        return {
+          bytes: structuralResult.bytes,
+          originalBytes,
+          compressedBytes: structuralResult.bytes.byteLength,
+          savedPercent: percentSaved(originalBytes, structuralResult.bytes.byteLength),
+          pageCount,
+          targetMet: true,
+          usedScale: 1,
+          usedQuality: 1,
+          method: "structural",
+          attempts,
+        };
+      }
 
       // Keep original if preset produced a larger file (unless user asked for grayscale)
       if (!grayscale && compressed.byteLength >= originalBytes) {
@@ -229,138 +339,131 @@ export async function compressPdf(
       };
     }
 
-    // ── TARGET KB/MB ITERATIVE MODE ───────────────────────────────────────────
-    // Estimate a smart starting scale based on target bytes per page
+    // ── TARGET KB/MB ITERATIVE MODE (QUALITY-FIRST TIERS) ─────────────────────
+    // Only skip very high DPIs when bytes-per-page is genuinely tiny
     const targetPerPage = targetBytes / Math.max(pageCount, 1);
     let startIdx = 0;
-    if (targetPerPage < 15_000) startIdx = 5;
-    else if (targetPerPage < 30_000) startIdx = 4;
-    else if (targetPerPage < 55_000) startIdx = 3;
-    else if (targetPerPage < 110_000) startIdx = 2;
+    if (targetPerPage < 18_000) startIdx = 6;
+    else if (targetPerPage < 35_000) startIdx = 4;
+    else if (targetPerPage < 65_000) startIdx = 3;
+    else if (targetPerPage < 120_000) startIdx = 2;
     else if (targetPerPage < 220_000) startIdx = 1;
 
     const ladder = TARGET_SCALE_LADDER.slice(startIdx);
-    const totalLadderSteps = ladder.length;
-
     let bestCandidate: {
       bytes: Uint8Array;
       scale: number;
       quality: number;
     } | null = null;
-
     let smallestCandidate: {
       bytes: Uint8Array;
       scale: number;
       quality: number;
     } | null = null;
 
-    for (let sIdx = 0; sIdx < totalLadderSteps; sIdx++) {
-      checkAborted(signal);
-      const scale = ladder[sIdx];
-      const baseProgress = 12 + (sIdx / totalLadderSteps) * 78;
+    // Tier 1 tries crisp quality (0.62–0.94) across readable scales first;
+    // Tiers 2 & 3 only run if the requested target physically requires stronger compression.
+    for (let tIdx = 0; tIdx < QUALITY_TIERS.length && !bestCandidate; tIdx++) {
+      const tier = QUALITY_TIERS[tIdx];
+      // Avoid ultra-blurry tiny scales in Tier 1 so Tier 2 can try sharper DPI if needed
+      const tierLadder =
+        tIdx === 0
+          ? ladder.filter((s) => s >= 0.85)
+          : tIdx === 1
+          ? ladder.filter((s) => s >= 0.6)
+          : ladder;
 
-      onProgress?.({
-        percent: Math.round(baseProgress),
-        label: `Optimizing at ${Math.round(scale * 72)} DPI…`,
-        detail: `Target: ${Math.round(targetBytes / 1024)} KB`,
-      });
+      const activeLadder = tierLadder.length > 0 ? tierLadder : ladder;
 
-      // Render pages for this scale once, reuse across binary-search JPEG quality iterations
-      const cachedPages: CachedPageCanvas[] = [];
-      let totalPixels = 0;
-      let exceededMemoryBudget = false;
-
-      for (let p = 1; p <= pageCount; p++) {
+      for (let sIdx = 0; sIdx < activeLadder.length; sIdx++) {
         checkAborted(signal);
-        const rendered = await renderPageToCanvas(pdfDoc, p, scale, {
-          grayscale,
-          maxDimension: 2600,
-        });
-        totalPixels += rendered.canvas.width * rendered.canvas.height;
-        cachedPages.push(rendered);
-        if (totalPixels > MAX_CACHED_PIXELS) {
-          exceededMemoryBudget = true;
-          break;
-        }
-      }
-
-      if (exceededMemoryBudget) {
-        freeCachedCanvases(cachedPages);
-        continue;
-      }
-
-      try {
-        // First check lowest reasonable quality at this scale — if still too big, step down DPI immediately
-        const minQuality = 0.14;
-        const maxQuality = 0.9;
-
-        const minBytes = await buildPdfFromCanvases(
-          cachedPages,
-          minQuality,
-          stripMetadata,
-          signal
+        const scale = activeLadder[sIdx];
+        const baseProgress = Math.min(
+          86,
+          12 + tIdx * 24 + (sIdx / Math.max(activeLadder.length, 1)) * 28
         );
-        attempts.push({
-          dpiScale: scale,
-          quality: minQuality,
-          bytes: minBytes.byteLength,
+
+        onProgress?.({
+          percent: Math.round(baseProgress),
+          label: `Optimizing at ${Math.round(scale * 72)} DPI…`,
+          detail: `Target: ${Math.round(targetBytes / 1024)} KB · pass ${tIdx + 1}`,
         });
 
-        if (!smallestCandidate || minBytes.byteLength < smallestCandidate.bytes.byteLength) {
-          smallestCandidate = { bytes: minBytes, scale, quality: minQuality };
+        const cachedPages: CachedPageCanvas[] = [];
+        let totalPixels = 0;
+        let exceededMemoryBudget = false;
+
+        for (let p = 1; p <= pageCount; p++) {
+          checkAborted(signal);
+          const rendered = await renderPageToCanvas(pdfDoc, p, scale, {
+            grayscale,
+            maxDimension: 3600,
+          });
+          totalPixels += rendered.canvas.width * rendered.canvas.height;
+          cachedPages.push(rendered);
+          if (totalPixels > MAX_CACHED_PIXELS) {
+            exceededMemoryBudget = true;
+            break;
+          }
         }
 
-        if (minBytes.byteLength > targetBytes) {
-          // Even lowest JPEG quality at this scale exceeds target; move to smaller scale
+        if (exceededMemoryBudget) {
+          freeCachedCanvases(cachedPages);
           continue;
         }
 
-        // It fits! Now binary-search JPEG quality upward to maximize crispness under targetBytes
-        let lo = minQuality;
-        let hi = maxQuality;
-        let bestAtScale = { bytes: minBytes, quality: minQuality };
-
-        for (let iter = 0; iter < 5; iter++) {
-          checkAborted(signal);
-          const mid = Number(((lo + hi) / 2).toFixed(3));
-          const candidateBytes = await buildPdfFromCanvases(
+        try {
+          const minBytes = await buildPdfFromCanvases(
             cachedPages,
-            mid,
+            tier.minQuality,
             stripMetadata,
             signal
           );
           attempts.push({
             dpiScale: scale,
-            quality: mid,
-            bytes: candidateBytes.byteLength,
+            quality: tier.minQuality,
+            bytes: minBytes.byteLength,
           });
 
-          onProgress?.({
-            percent: Math.round(baseProgress + ((iter + 1) / 5) * 14),
-            label: `Dialing quality (${Math.round(mid * 100)}%) at ${Math.round(scale * 72)} DPI…`,
-            detail: `${Math.round(candidateBytes.byteLength / 1024)} KB / ${Math.round(targetBytes / 1024)} KB target`,
-          });
-
-          if (candidateBytes.byteLength <= targetBytes) {
-            bestAtScale = { bytes: candidateBytes, quality: mid };
-            lo = mid;
-            // Sweet spot: between 92% and 100% of target size
-            if (candidateBytes.byteLength >= targetBytes * 0.92) {
-              break;
-            }
-          } else {
-            hi = mid;
+          if (
+            !smallestCandidate ||
+            minBytes.byteLength < smallestCandidate.bytes.byteLength
+          ) {
+            smallestCandidate = {
+              bytes: minBytes,
+              scale,
+              quality: tier.minQuality,
+            };
           }
-        }
 
-        bestCandidate = {
-          bytes: bestAtScale.bytes,
-          scale,
-          quality: bestAtScale.quality,
-        };
-        break;
-      } finally {
-        freeCachedCanvases(cachedPages);
+          if (minBytes.byteLength > targetBytes) {
+            continue;
+          }
+
+          // Fits within this quality tier! Maximize sharpness up to targetBytes.
+          const refined = await binarySearchQuality(
+            cachedPages,
+            tier.minQuality,
+            tier.maxQuality,
+            minBytes,
+            targetBytes,
+            stripMetadata,
+            scale,
+            attempts,
+            baseProgress,
+            onProgress,
+            signal
+          );
+
+          bestCandidate = {
+            bytes: refined.bytes,
+            scale,
+            quality: refined.quality,
+          };
+          break;
+        } finally {
+          freeCachedCanvases(cachedPages);
+        }
       }
     }
 

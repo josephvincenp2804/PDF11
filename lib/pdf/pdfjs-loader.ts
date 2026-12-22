@@ -103,6 +103,8 @@ export async function renderPageToCanvas(
     throw new Error("Unable to acquire 2D canvas context.");
   }
 
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
   ctx.fillStyle = options?.background ?? "#ffffff";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
