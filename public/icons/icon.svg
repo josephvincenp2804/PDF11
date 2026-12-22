@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="112" fill="#09090B"/>
+  <rect x="24" y="24" width="464" height="464" rx="92" stroke="#27272A" stroke-width="4"/>
+  <!-- Stylized folded sheet with crisp 11 glyph -->
+  <path d="M148 112H296L368 184V372C368 389.673 353.673 404 336 404H148C130.327 404 116 389.673 116 372V144C116 126.327 130.327 112 148 112Z" fill="#FAFAFA"/>
+  <path d="M296 112L368 184H312C303.163 184 296 176.837 296 168V112Z" fill="#E4E4E7"/>
+  <!-- Crisp twin accent bars forming "11" -->
+  <rect x="176" y="220" width="42" height="128" rx="10" fill="#EF4444"/>
+  <rect x="246" y="220" width="42" height="128" rx="10" fill="#09090B"/>
+  <rect x="168" y="220" width="50" height="24" rx="6" fill="#EF4444"/>
+  <rect x="238" y="220" width="50" height="24" rx="6" fill="#09090B"/>
+  <rect x="156" y="160" width="104" height="16" rx="8" fill="#A1A1AA"/>
+</svg>
+
