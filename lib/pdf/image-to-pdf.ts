@@ -148,8 +148,14 @@ export async function imagesToPdf(
       });
     } else {
       const base = PAGE_DIMENSIONS[pageSize];
-      const pageW = orientation === "landscape" ? base.height : base.width;
-      const pageH = orientation === "landscape" ? base.width : base.height;
+      const effectiveOrientation =
+        orientation === "auto"
+          ? imgWidth > imgHeight
+            ? "landscape"
+            : "portrait"
+          : orientation;
+      const pageW = effectiveOrientation === "landscape" ? base.height : base.width;
+      const pageH = effectiveOrientation === "landscape" ? base.width : base.height;
       const availW = Math.max(10, pageW - marginPt * 2);
       const availH = Math.max(10, pageH - marginPt * 2);
 

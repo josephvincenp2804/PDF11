@@ -36,7 +36,7 @@ export interface CompressionResult {
 }
 
 export type PageSizeOption = "a4" | "letter" | "fit";
-export type PageOrientation = "portrait" | "landscape";
+export type PageOrientation = "auto" | "portrait" | "landscape";
 export type MarginSize = "none" | "small" | "medium" | "large";
 
 export interface ImageItem {

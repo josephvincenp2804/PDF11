@@ -37,9 +37,9 @@ export function ImageToPdfTool() {
   const addMoreRef = useRef<HTMLInputElement | null>(null);
 
   const [items, setItems] = useState<ImageItem[]>([]);
-  const [pageSize, setPageSize] = useState<PageSizeOption>("a4");
-  const [orientation, setOrientation] = useState<PageOrientation>("portrait");
-  const [margin, setMargin] = useState<MarginSize>("small");
+  const [pageSize, setPageSize] = useState<PageSizeOption>("fit");
+  const [orientation, setOrientation] = useState<PageOrientation>("auto");
+  const [margin, setMargin] = useState<MarginSize>("none");
   const [optimizeImages, setOptimizeImages] = useState(false);
   const [imageQuality, setImageQuality] = useState(0.85);
 
@@ -281,23 +281,23 @@ export function ImageToPdfTool() {
                     value={pageSize}
                     onChange={(e) => setPageSize(e.target.value as PageSizeOption)}
                   >
+                    <option value="fit">Auto (Match Photo Ratio)</option>
                     <option value="a4">A4 (210 × 297 mm)</option>
                     <option value="letter">US Letter (8.5 × 11 in)</option>
-                    <option value="fit">Fit to Image Dimensions</option>
                   </Select>
                 </div>
 
                 {pageSize !== "fit" && (
                   <div className="space-y-1.5">
                     <Label>Orientation</Label>
-                    <div className="grid grid-cols-2 gap-2">
-                      {(["portrait", "landscape"] as const).map((o) => (
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(["auto", "portrait", "landscape"] as const).map((o) => (
                         <button
                           key={o}
                           type="button"
                           onClick={() => setOrientation(o)}
                           className={cn(
-                            "rounded-lg border px-3 py-2 text-xs font-medium capitalize transition-colors cursor-pointer",
+                            "rounded-lg border px-2 py-2 text-xs font-medium capitalize transition-colors cursor-pointer",
                             orientation === o
                               ? "border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900"
                               : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300"
@@ -326,14 +326,9 @@ export function ImageToPdfTool() {
 
                 <div className="border-t border-zinc-100 pt-4 dark:border-zinc-800 space-y-3">
                   <div className="flex items-center justify-between">
-                    <div>
-                      <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
-                        Optimize Image Size
-                      </p>
-                      <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                        Compress heavy photos before embedding
-                      </p>
-                    </div>
+                    <span className="text-xs font-medium text-zinc-800 dark:text-zinc-200">
+                      Optimize Image Size
+                    </span>
                     <Switch
                       checked={optimizeImages}
                       onCheckedChange={setOptimizeImages}
