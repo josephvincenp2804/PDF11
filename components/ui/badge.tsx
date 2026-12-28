@@ -17,6 +17,8 @@ const badgeVariants = cva(
           "bg-emerald-500/10 text-emerald-700 ring-1 ring-inset ring-emerald-500/20 dark:bg-emerald-500/15 dark:text-emerald-300",
         warning:
           "bg-amber-500/10 text-amber-700 ring-1 ring-inset ring-amber-500/20 dark:bg-amber-500/15 dark:text-amber-300",
+        danger:
+          "bg-red-500/10 text-red-700 ring-1 ring-inset ring-red-500/20 dark:bg-red-500/15 dark:text-red-300",
         outline:
           "border border-zinc-200 text-zinc-700 dark:border-zinc-800 dark:text-zinc-300",
       },

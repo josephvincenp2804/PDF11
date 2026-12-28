@@ -132,3 +132,46 @@ export function generateId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+export function extensionForMime(mime: string): string {
+  switch (mime) {
+    case "image/jpeg":
+      return "jpg";
+    case "image/png":
+      return "png";
+    case "image/webp":
+      return "webp";
+    case "image/avif":
+      return "avif";
+    default:
+      return "img";
+  }
+}
+
+export function labelForMime(mime: string): string {
+  switch (mime) {
+    case "image/jpeg":
+      return "JPG";
+    case "image/png":
+      return "PNG";
+    case "image/webp":
+      return "WebP";
+    case "image/avif":
+      return "AVIF";
+    case "image/heic":
+    case "image/heif":
+      return "HEIC";
+    default:
+      return mime.replace("image/", "").toUpperCase() || "IMG";
+  }
+}
+
+export function isHeicFile(file: File): boolean {
+  const lower = file.name.toLowerCase();
+  return (
+    file.type === "image/heic" ||
+    file.type === "image/heif" ||
+    lower.endsWith(".heic") ||
+    lower.endsWith(".heif")
+  );
+}
+
