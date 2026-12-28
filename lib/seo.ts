@@ -1,0 +1,111 @@
+export const SITE_URL = "https://pdf11-gilt.vercel.app";
+
+export const PDF_KEYWORDS = [
+  "pdf editor",
+  "pdf tools",
+  "free pdf tools",
+  "online pdf editor",
+  "pdf compressor",
+  "compress pdf to 100kb",
+  "compress pdf to 200kb",
+  "reduce pdf size",
+  "merge pdf",
+  "split pdf",
+  "extract pdf pages",
+  "rotate pdf",
+  "image to pdf",
+  "jpg to pdf",
+  "pdf to jpg",
+  "pdf to png",
+  "watermark pdf",
+  "protect pdf",
+  "unlock pdf",
+  "private pdf editor",
+  "zero storage pdf",
+  "browser pdf tools",
+  "offline pdf editor",
+];
+
+export const PHOTO_KEYWORDS = [
+  "photo editor",
+  "photo tools",
+  "free online photo editor",
+  "image tools",
+  "image compressor",
+  "compress photo to 50kb",
+  "compress image to 100kb",
+  "resize photo online",
+  "crop photo online",
+  "photo format converter",
+  "heic to jpg",
+  "png to webp",
+  "avif converter",
+  "exif remover",
+  "remove gps metadata from photo",
+  "blur photo online",
+  "redact screenshot",
+  "watermark photo",
+  "passport photo maker",
+  "exam photo resizer",
+  "private photo editor",
+  "zero storage image tools",
+];
+
+export function buildSuiteJsonLd() {
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        name: "PDF11 & IMG11",
+        url: SITE_URL,
+        description:
+          "Free, fast, zero-storage online PDF editor, PDF tools, photo editor, and image tools running 100% inside your browser.",
+      },
+      {
+        "@type": "WebApplication",
+        name: "PDF11 — Free Online PDF Editor & PDF Tools",
+        url: SITE_URL,
+        applicationCategory: "UtilitiesApplication",
+        operatingSystem: "Any (Web Browser, Chrome, Safari, Edge, Mobile)",
+        offers: {
+          "@type": "Offer",
+          price: "0",
+          priceCurrency: "USD",
+        },
+        featureList: [
+          "Compress PDF to exact KB or MB target",
+          "Merge PDF files",
+          "Split and extract PDF pages",
+          "Convert images (JPG, PNG, WebP) to PDF",
+          "Convert PDF pages to PNG or JPG images",
+          "Organize, reorder, rotate, and delete PDF pages",
+          "Add text watermarks and page numbers to PDFs",
+          "Password protect and unlock PDF files locally",
+        ],
+      },
+      {
+        "@type": "WebApplication",
+        name: "IMG11 — Free Online Photo Editor & Image Tools",
+        url: `${SITE_URL}/img`,
+        applicationCategory: "MultimediaApplication",
+        operatingSystem: "Any (Web Browser, Chrome, Safari, Edge, Mobile)",
+        offers: {
+          "@type": "Offer",
+          price: "0",
+          priceCurrency: "USD",
+        },
+        featureList: [
+          "Compress photos to exact KB or MB target",
+          "Convert JPG, PNG, WebP, AVIF, and HEIC images",
+          "Resize photos by pixels, percentage, or social presets",
+          "Crop, rotate, and flip photos",
+          "Inspect and strip EXIF and GPS metadata",
+          "Blur, pixelate, and redact sensitive image details",
+          "Add text or logo watermarks to photos",
+          "Create passport, visa, exam photos and A4 print sheets",
+        ],
+      },
+    ],
+  };
+}
